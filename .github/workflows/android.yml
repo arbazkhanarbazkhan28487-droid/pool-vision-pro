@@ -21,9 +21,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      
 
+- name: Accept Android SDK licenses
+  run: yes | sdkmanager --licenses
       - name: Extract Android project
         run: |
           unzip -q pool_vision_pro_android_source.zip -d android-source
