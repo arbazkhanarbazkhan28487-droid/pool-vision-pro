@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#071b12"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png">
+<title>Pool Vision Pro</title>
+<style>
+:root{color-scheme:dark;--bg:#07150e;--panel:#12271b;--line:#254632;--muted:#a9b9ad;--green:#19a66a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f8f4;font:15px system-ui,-apple-system,sans-serif}
+main{max-width:760px;margin:auto;padding:16px 13px 40px}.top{display:flex;justify-content:space-between;align-items:center;margin:7px 0 15px}
+h1{font-size:23px;margin:0}.muted{color:var(--muted);font-size:12px}.tag{background:#193a28;border-radius:30px;padding:6px 10px;font-size:11px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:13px;margin-top:12px}
+h2{font-size:16px;margin:0 0 10px}.modes,.buttons,.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button,select,input{font:inherit}button{border:0;border-radius:11px;padding:12px;background:#20392a;color:white;font-weight:650}
+button.active,button.primary{background:var(--green);color:white}
+.stage{position:relative;background:#030906;border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:10px}
+canvas{width:100%;display:block;aspect-ratio:16/9;object-fit:contain;touch-action:manipulation}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;color:#bdc9c0}
+.status{padding:11px;border-radius:10px;background:#0c2015;font-size:13px;margin-top:10px}
+.stats{margin-top:10px}.stat{background:#0d2015;border-radius:10px;padding:10px}.stat b{font-size:19px;display:block}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.small{font-size:11px;color:var(--muted);line-height:1.45}
+label{display:block;font-size:12px;color:#dce8df}input,select{width:100%;padding:10px;background:#091a10;color:white;border:1px solid var(--line);border-radius:9px;margin-top:5px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.switchline{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:9px}.switchline input{width:auto;margin:0}
+#file{display:none}.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);margin-top:8px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+footer{font-size:11px;color:var(--muted);line-height:1.5;margin:14px 2px}
+</style></head>
+<body><main>
+<header class="top"><div><h1>🎱 Pool Vision Pro</h1><div class="muted">Live table tracking · trajectory lab</div></div><span class="tag">EXPERIMENTAL</span></header>
+<div class="modes">
+<button id="camera" class="active">📷 External camera <span class="muted" style="display:block">Second phone / screen</span></button>
+<button id="screen">📱 Screen capture <span class="muted" style="display:block">Same-device, if supported</span></button>
+</div>
+<div class="stage"><canvas id="view" width="640" height="360"></canvas><div class="empty" id="empty"><div style="font-size:40px">🎱</div><b>Live analysis preview</b><span class="muted">Start capture to begin</span></div></div>
+<div class="buttons" style="margin-top:9px"><button class="primary" id="start">Start live analysis</button><button id="stop">Stop</button></div>
+<div class="status" id="status">Ready. Choose a capture source. Camera permission is required.</div>
+<div class="stats">
+<div class="stat"><span class="muted">Objects tracked</span><b id="count">0</b></div>
+<div class="stat"><span class="muted">Analysis rate</span><b id="fps">0 FPS</b></div>
+<div class="stat"><span class="muted">Motion estimate</span><b id="motion">--</b></div>
+<div class="stat"><span class="muted">Power estimate</span><b id="power">--</b></div>
+</div>
+<div class="panel">
+<h2>Vision settings</h2>
+<div class="grid">
+<label>Detection sensitivity <input id="sens" type="range" min="1" max="10" value="5"></label>
+<label>Trail duration <input id="trail" type="range" min="5" max="50" value="20"></label>
+</div>
+<label class="switchline"><input id="trails" type="checkbox" checked> Show coloured movement trails</label>
+<label class="switchline"><input id="labels" type="checkbox" checked> Show ball labels and predicted paths</label>
+<p class="small">Automatic detection is experimental and can mistake reflections, logos, rails or screen glare for balls. For best results, keep the camera steady, frame the full table, and avoid reflections.</p>
+</div>
+<div class="panel">
+<h2>Manual shot guide</h2>
+<div class="small">Tap the preview to place the cue ball, target ball and pocket in order. This gives a geometric guide when automatic detection is uncertain.</div>
+<div class="buttons" style="margin-top:9px">
+<button id="cueMode" class="active">1 · Cue ball</button><button id="targetMode">2 · Target ball</button>
+<button id="pocketMode">3 · Pocket</button><button id="clear">Clear points</button>
+</div>
+<div class="stats"><div class="stat"><span class="muted">Aim angle</span><b id="angle">--°</b></div><div class="stat"><span class="muted">Estimated line</span><b id="line">--</b></div></div>
+<div id="guide" class="small" style="margin-top:8px">Set three points on the preview to calculate the guide line.</div>
+</div>
+<div class="panel">
+<h2>What “power” means here</h2>
+<p class="small">This prototype estimates visible ball motion from video pixels. It cannot read Miniclip’s internal shot-power meter or reliably convert camera motion into in-game force. A calibrated power estimate needs a stable camera, known table scale, frame timing and game-specific physics calibration.</p>
+</div>
+<footer>Pool Vision Pro is an independent practice prototype, not affiliated with Miniclip. It does not inject into, modify or control the game. iOS browsers cannot generally capture another app's screen directly; use the external-camera mode on iPhone XR.</footer>
+</main>
+<video id="video" autoplay muted playsinline style="display:none"></video>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),c=$('view'),ctx=c.getContext('2d',{willReadFrequently:true}),v=$('video');
+let mode='camera',stream=null,running=false,last=null,lastTime=0,frames=0,fpsAt=performance.now(),fps=0,tracks=[],manual={cue:null,target:null,pocket:null},manualMode='cue';
+const W=640,H=360;
+function msg(t){$('status').textContent=t}
+function choose(m){mode=m;$('camera').classList.toggle('active',m==='camera');$('screen').classList.toggle('active',m==='screen');msg(m==='camera'?'External camera selected. Point this phone at the other phone’s game.':'Screen capture selected. This depends on browser and OS support.')}
+$('camera').onclick=()=>choose('camera');$('screen').onclick=()=>choose('screen');
+function stop(){running=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;v.srcObject=null;$('empty').style.display='flex';$('count').textContent='0';$('motion').textContent='--';$('power').textContent='--';msg('Capture stopped.')}
+$('stop').onclick=stop;
+$('start').onclick=async()=>{
+ stop();
+ try{
+  if(mode==='camera'){if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera unavailable. Open over HTTPS and allow camera access.');stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});}
+  else{if(!navigator.mediaDevices?.getDisplayMedia)throw Error('This browser does not provide screen capture. Use external camera mode.');stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});}
+  v.srcObject=stream;await v.play();$('empty').style.display='none';running=true;last=null;tracks=[];lastTime=0;msg('Live video connected. Analysing frames…');stream.getVideoTracks()[0].addEventListener('ended',stop);requestAnimationFrame(loop);
+ }catch(e){stream=null;msg('Could not start: '+e.message)}
+};
+function isGreen(r,g,b){return g>r*1.12&&g>b*.88&&g>45&&g-r>12}
+function detect(img){
+ const data=img.data,w=img.width,h=img.height,sens=+$('sens').value;
+ const step=2,gw=Math.floor(w/step),gh=Math.floor(h/step),mask=new Uint8Array(gw*gh),seen=new Uint8Array(gw*gh);
+ for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){let i=(y*step*w+x*step)*4,r=data[i],g=data[i+1],b=data[i+2];if(!isGreen(r,g,b)&&Math.max(r,g,b)>65&&Math.min(r,g,b)<238)mask[y*gw+x]=1;}
+ let found=[];
+ for(let y=1;y<gh-1;y++)for(let x=1;x<gw-1;x++){let k=y*gw+x;if(!mask[k]||seen[k])continue;
+  let stack=[k],minx=x,maxx=x,miny=y,maxy=y,sumR=0,sumG=0,sumB=0,n=0;seen[k]=1;
+  while(stack.length){let q=stack.pop(),qx=q%gw,qy=(q/gw)|0;minx=Math.min(minx,qx);maxx=Math.max(maxx,qx);miny=Math.min(miny,qy);maxy=Math.max(maxy,qy);
+   let ix=(qy*step*w+qx*step)*4;sumR+=data[ix];sumG+=data[ix+1];sumB+=data[ix+2];n++;
+   for(let yy=-1;yy<=1;yy++)for(let xx=-1;xx<=1;xx++){let nx=qx+xx,ny=qy+yy,nk=ny*gw+nx;if(nx>=0&&ny>=0&&nx<gw&&ny<gh&&mask[nk]&&!seen[nk]){seen[nk]=1;stack.push(nk)}}
+  }
+  let bw=maxx-minx+1,bh=maxy-miny+1,area=n,ratio=bw/bh;
+  if(area>=Math.max(5,14-sens)&&area<=260&&ratio>.48&&ratio<2.05&&bw>=3&&bh>=3){
+   found.push({x:(minx+maxx)*step/2,y:(miny+maxy)*step/2,radius:(bw+bh)*step/4,color:`rgb(${Math.round(sumR/n)},${Math.round(sumG/n)},${Math.round(sumB/n)})`});
+  }
+ }
+ return found.slice(0,45);
+}
+function updateTracks(dets,now){
+ let used=new Set();
+ for(const t of tracks){let best=-1,bd=1e9;dets.forEach((d,i)=>{if(used.has(i))return;let dist=Math.hypot(d.x-t.x,d.y-t.y);if(dist<bd&&dist<45){bd=dist;best=i}});if(best>=0){let d=dets[best],dt=Math.max(.02,(now-t.time)/1000);t.vx=(d.x-t.x)/dt;t.vy=(d.y-t.y)/dt;t.speed=Math.hypot(t.vx,t.vy);t.x=d.x;t.y=d.y;t.color=d.color;t.time=now;t.path.push({x:d.x,y:d.y});if(t.path.length>+$('trail').value)t.path.shift();used.add(best)}else t.miss=(t.miss||0)+1;}
+ tracks=tracks.filter(t=>(t.miss||0)<5);
+ dets.forEach((d,i)=>{if(!used.has(i))tracks.push({...d,vx:0,vy:0,speed:0,time:now,path:[{x:d.x,y:d.y}],miss:0})});
+}
+function drawOverlay(){
+ if($('trails').checked)for(const t of tracks){if(t.path.length>1){ctx.beginPath();ctx.moveTo(t.path[0].x,t.path[0].y);for(const p of t.path)ctx.lineTo(p.x,p.y);ctx.strokeStyle=t.color;ctx.lineWidth=3;ctx.globalAlpha=.85;ctx.stroke();ctx.globalAlpha=1;}}
+ tracks.forEach((t,i)=>{ctx.beginPath();ctx.arc(t.x,t.y,Math.max(7,t.radius+3),0,Math.PI*2);ctx.strokeStyle=t.color;ctx.lineWidth=2;ctx.stroke();if($('labels').checked){ctx.fillStyle='#fff';ctx.font='12px system-ui';ctx.fillText('B'+(i+1),t.x+9,t.y-8);if(t.speed>15){ctx.beginPath();ctx.moveTo(t.x,t.y);ctx.lineTo(t.x+t.vx*.18,t.y+t.vy*.18);ctx.strokeStyle=t.color;ctx.lineWidth=2;ctx.stroke();}}});
+ if(manual.cue&&manual.target&&manual.pocket){let a=manual.target,b=manual.pocket,dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,g={x:a.x-dx/d*10,y:a.y-dy/d*10};ctx.setLineDash([7,5]);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(manual.cue.x,manual.cue.y);ctx.lineTo(g.x,g.y);ctx.stroke();ctx.setLineDash([]);ctx.strokeStyle='#ffda54';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();[manual.cue,manual.target,manual.pocket].forEach((p,i)=>{ctx.beginPath();ctx.arc(p.x,p.y,8,0,Math.PI*2);ctx.strokeStyle=['white','#ffcf3d','#ff6b6b'][i];ctx.lineWidth=3;ctx.stroke()})}
+}
+function loop(now){
+ if(!running)return;
+ if(v.readyState>=2){let vw=v.videoWidth||640,vh=v.videoHeight||360,scale=Math.min(W/vw,H/vh),dw=vw*scale,dh=vh*scale,ox=(W-dw)/2,oy=(H-dh)/2;
+  ctx.drawImage(v,ox,oy,dw,dh);
+  let small=document.createElement('canvas');small.width=320;small.height=180;let sc=small.getContext('2d',{willReadFrequently:true});sc.drawImage(v,0,0,320,180);
+  let det=detect(sc.getImageData(0,0,320,180));det.forEach(d=>{d.x=ox+d.x*2*scale;d.y=oy+d.y*2*scale;d.radius*=2*scale});
+  updateTracks(det,now);drawOverlay();
+  $('count').textContent=tracks.length;
+  let moving=tracks.filter(t=>t.speed>18),avg=moving.length?moving.reduce((s,t)=>s+t.speed,0)/moving.length:0;
+  $('motion').textContent=moving.length?Math.round(avg)+' px/s':'Still';
+  $('power').textContent=moving.length?Math.min(100,Math.round(avg/5))+' / 100*':'--';
+  $('power').title='Relative visual motion score, not Miniclip force.';
+  frames++;if(now-fpsAt>1000){fps=frames*1000/(now-fpsAt);$('fps').textContent=fps.toFixed(0)+' FPS';frames=0;fpsAt=now;}
+ }
+ requestAnimationFrame(loop);
+}
+function setManual(m){manualMode=m;['cue','target','pocket'].forEach(k=>$(k+'Mode').classList.toggle('active',k===m))}
+$('cueMode').onclick=()=>setManual('cue');$('targetMode').onclick=()=>setManual('target');$('pocketMode').onclick=()=>setManual('pocket');
+$('clear').onclick=()=>{manual={cue:null,target:null,pocket:null};$('angle').textContent='--°';$('line').textContent='--';$('guide').textContent='Points cleared.'};
+c.addEventListener('click',e=>{let r=c.getBoundingClientRect(),p={x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};manual[manualMode]=p;if(manual.cue&&manual.target&&manual.pocket){let dx=manual.pocket.x-manual.target.x,dy=manual.pocket.y-manual.target.y,d=Math.hypot(dx,dy)||1,gx=manual.target.x-dx/d*10,gy=manual.target.y-dy/d*10,ang=(Math.atan2(gy-manual.cue.y,gx-manual.cue.x)*180/Math.PI+360)%360;$('angle').textContent=ang.toFixed(1)+'°';$('line').textContent=Math.round(Math.hypot(gx-manual.cue.x,gy-manual.cue.y))+' px';$('guide').textContent='White dashed line = cue-to-ghost-ball estimate; yellow line = object-ball-to-pocket direction.'}});
+choose('camera');setManual('cue');
+})();
+</script></body></html>
